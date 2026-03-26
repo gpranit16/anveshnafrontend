@@ -39,7 +39,15 @@
   </div>
 </div>
 
+<script src="js/runtime-config.js"></script>
 <script>
+const runtimeConfig = (typeof window !== 'undefined' && window.RUNTIME_CONFIG) ? window.RUNTIME_CONFIG : {};
+const LOGIN_API_BASE_URL = (runtimeConfig.API_BASE_URL || '').replace(/\/+$/, '');
+
+function getAdminLoginEndpoint() {
+  return LOGIN_API_BASE_URL ? `${LOGIN_API_BASE_URL}/api/admin/login` : '/api/admin/login';
+}
+
 async function handleAdminLogin() {
   const email = document.getElementById('admin-email').value;
   const password = document.getElementById('admin-password').value;
@@ -47,18 +55,25 @@ async function handleAdminLogin() {
   errorEl.style.display = 'none';
 
   try {
-    const res = await fetch('/api/admin/login', {
+    const res = await fetch(getAdminLoginEndpoint(), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email, password })
     });
-    const data = await res.json();
+
+    const raw = await res.text();
+    let data = {};
+    try {
+      data = raw ? JSON.parse(raw) : {};
+    } catch {
+      data = { success: false, error: raw || 'Unexpected server response' };
+    }
 
     if (data.success) {
       sessionStorage.setItem('adminToken', data.token);
       window.location.href = '/admin.html';
     } else {
-      errorEl.textContent = '❌ Invalid credentials';
+      errorEl.textContent = `❌ ${data.error || 'Invalid credentials'}`;
       errorEl.style.display = 'block';
     }
   } catch (err) {
