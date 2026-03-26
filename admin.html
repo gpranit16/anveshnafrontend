@@ -1,0 +1,651 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+<title>PotholeDetect — Admin Dashboard</title>
+<meta name="description" content="Admin dashboard for pothole management, analytics, and citizen report review"/>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;600;700;900&family=IBM+Plex+Mono:wght@300;400;500&display=swap" rel="stylesheet"/>
+<link rel="stylesheet" href="css/style.css"/>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<style>
+  .admin-layout {
+    display: grid;
+    grid-template-columns: 220px 1fr;
+    min-height: calc(100vh - 53px);
+  }
+
+  /* Sidebar */
+  .sidebar {
+    background: var(--panel);
+    border-right: 1px solid var(--border);
+    padding: 20px 0;
+  }
+  .sidebar-title {
+    font-family: 'Orbitron', sans-serif;
+    font-size: .6rem; letter-spacing: .18em;
+    color: var(--muted); text-transform: uppercase;
+    padding: 0 20px; margin-bottom: 12px;
+  }
+  .sidebar-link {
+    display: flex; align-items: center; gap: 10px;
+    padding: 10px 20px;
+    font-size: .72rem; color: var(--text-sec);
+    letter-spacing: .05em; cursor: pointer;
+    transition: all var(--transition);
+    border: none; background: none; width: 100%;
+    text-align: left; font-family: inherit;
+  }
+  .sidebar-link:hover { color: var(--amber); background: rgba(245,158,11,0.06); }
+  .sidebar-link.active {
+    color: var(--amber); background: rgba(245,158,11,0.1);
+    border-right: 2px solid var(--amber);
+  }
+
+  .admin-content {
+    padding: 24px;
+    overflow-y: auto;
+  }
+
+  /* Tab sections */
+  .tab-section { display: none; }
+  .tab-section.active { display: block; }
+
+  /* Charts */
+  .charts-grid {
+    display: grid;
+    grid-template-columns: 2fr 1fr;
+    gap: 16px; margin-top: 16px;
+  }
+  .chart-container {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 16px;
+  }
+  .chart-container canvas { max-height: 260px; }
+
+  /* Report card */
+  .report-card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 16px; margin-bottom: 12px;
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    gap: 16px; align-items: start;
+    transition: border-color var(--transition);
+  }
+  .report-card:hover { border-color: var(--border-l); }
+  .report-card-image {
+    width: 100px; height: 80px;
+    border-radius: var(--radius-sm);
+    object-fit: cover; border: 1px solid var(--border);
+    cursor: pointer;
+  }
+  .report-card-image.no-img {
+    background: var(--bg);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 1.5rem; color: var(--muted);
+  }
+  .report-meta {
+    font-size: .7rem; color: var(--text-sec);
+    display: flex; flex-direction: column; gap: 4px;
+  }
+  .report-meta strong { color: var(--text); }
+  .report-actions {
+    display: flex; flex-direction: column; gap: 6px;
+  }
+
+  /* Image modal */
+  .modal-overlay {
+    position: fixed; inset: 0;
+    background: rgba(0,0,0,0.85);
+    display: none; align-items: center; justify-content: center;
+    z-index: 10001; cursor: pointer;
+  }
+  .modal-overlay.active { display: flex; }
+  .modal-overlay img {
+    max-width: 90vw; max-height: 90vh;
+    border-radius: var(--radius);
+    box-shadow: 0 20px 60px rgba(0,0,0,0.5);
+  }
+
+  /* Pothole row actions */
+  .action-select {
+    background: var(--bg); color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 4px 8px; font-size: .6rem;
+    cursor: pointer; font-family: inherit;
+  }
+
+  @media (max-width: 768px) {
+    .admin-layout { grid-template-columns: 1fr; }
+    .sidebar {
+      display: flex; overflow-x: auto;
+      border-right: none; border-bottom: 1px solid var(--border);
+      padding: 8px;
+    }
+    .sidebar-title { display: none; }
+    .sidebar-link { white-space: nowrap; padding: 8px 14px; border-right: none !important; }
+    .sidebar-link.active { border-bottom: 2px solid var(--amber); }
+    .charts-grid { grid-template-columns: 1fr; }
+  }
+</style>
+<script>
+  if (!sessionStorage.getItem('adminToken')) {
+    window.location.replace('/login.html');
+  }
+</script>
+</head>
+<body>
+
+<!-- NAVBAR -->
+<nav class="navbar">
+  <div class="nav-left">
+    <div class="logo-icon"></div>
+    <div>
+      <div class="logo-title">PotholeDetect</div>
+      <div class="logo-sub">Admin Dashboard</div>
+    </div>
+  </div>
+  <div class="nav-links">
+    <a href="/">Live Monitor</a>
+    <a href="report.html">Report</a>
+    <a href="admin.html" class="active">Admin</a>
+  </div>
+  <div class="nav-right">
+    <button class="btn btn-sm btn-danger" onclick="adminLogout()">Logout</button>
+  </div>
+</nav>
+
+<div class="admin-layout">
+
+  <!-- Sidebar -->
+  <div class="sidebar">
+    <div class="sidebar-title">Navigation</div>
+    <button class="sidebar-link active" onclick="switchTab('overview', this)">📊 Overview</button>
+    <button class="sidebar-link" onclick="switchTab('potholes', this)">🕳️ Potholes</button>
+    <button class="sidebar-link" onclick="switchTab('reports', this)">📝 User Reports</button>
+    <button class="sidebar-link" onclick="switchTab('map', this)">🗺️ Map View</button>
+  </div>
+
+  <!-- Content -->
+  <div class="admin-content">
+
+    <!-- ═══ OVERVIEW TAB ═══ -->
+    <div class="tab-section active" id="tab-overview">
+      <h2 class="section-title">Dashboard Overview</h2>
+
+      <div class="stats-grid">
+        <div class="stat-card">
+          <div class="stat-value" id="st-total">—</div>
+          <div class="stat-label">Total Potholes</div>
+        </div>
+        <div class="stat-card stat-red">
+          <div class="stat-value" id="st-pending">—</div>
+          <div class="stat-label">Pending</div>
+        </div>
+        <div class="stat-card stat-green">
+          <div class="stat-value" id="st-resolved">—</div>
+          <div class="stat-label">Resolved</div>
+        </div>
+        <div class="stat-card stat-blue">
+          <div class="stat-value" id="st-reports">—</div>
+          <div class="stat-label">Citizen Reports</div>
+        </div>
+        <div class="stat-card stat-purple">
+          <div class="stat-value" id="st-avg">—</div>
+          <div class="stat-label">Avg ML Score</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-value" id="st-false">—</div>
+          <div class="stat-label">False Positives</div>
+        </div>
+      </div>
+
+      <div class="charts-grid">
+        <div class="chart-container">
+          <div class="panel-title" style="margin-bottom:12px">Potholes Over Time (30 Days)</div>
+          <canvas id="chart-timeline"></canvas>
+        </div>
+        <div class="chart-container">
+          <div class="panel-title" style="margin-bottom:12px">Severity Distribution</div>
+          <canvas id="chart-severity"></canvas>
+        </div>
+      </div>
+    </div>
+
+    <!-- ═══ POTHOLES TAB ═══ -->
+    <div class="tab-section" id="tab-potholes">
+      <h2 class="section-title">ML-Detected Potholes</h2>
+
+      <div style="margin-bottom:16px;display:flex;gap:8px;flex-wrap:wrap">
+        <select class="action-select" id="filter-severity" onchange="loadPotholes()" style="padding:8px 12px;font-size:.7rem">
+          <option value="">All Severities</option>
+          <option value="high">🔴 High</option>
+          <option value="medium">🟡 Medium</option>
+          <option value="low">🟢 Low</option>
+        </select>
+        <select class="action-select" id="filter-status" onchange="loadPotholes()" style="padding:8px 12px;font-size:.7rem">
+          <option value="">All Status</option>
+          <option value="pending">Pending</option>
+          <option value="resolved">Resolved</option>
+          <option value="false_positive">False Positive</option>
+        </select>
+        <button class="btn btn-sm" onclick="loadPotholes()">🔄 Refresh</button>
+        <button class="btn btn-sm btn-danger" onclick="clearAllPotholes()">🧹 Clear All</button>
+      </div>
+
+      <div class="panel">
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Label</th><th>Score</th><th>Severity</th>
+                <th>Location</th><th>Speed</th><th>Date</th>
+                <th>Status</th><th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="potholes-tbody">
+              <tr><td colspan="8" style="text-align:center;padding:30px;color:var(--muted)">Loading…</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- ═══ REPORTS TAB ═══ -->
+    <div class="tab-section" id="tab-reports">
+      <h2 class="section-title">Citizen Reports</h2>
+
+      <div style="margin-bottom:16px;display:flex;gap:8px">
+        <select class="action-select" id="filter-report-status" onchange="loadReports()" style="padding:8px 12px;font-size:.7rem">
+          <option value="">All Status</option>
+          <option value="pending">Pending</option>
+          <option value="approved">Approved</option>
+          <option value="rejected">Rejected</option>
+          <option value="resolved">Resolved</option>
+        </select>
+        <button class="btn btn-sm" onclick="loadReports()">🔄 Refresh</button>
+      </div>
+
+      <div id="reports-container">
+        <div style="text-align:center;padding:30px;color:var(--muted)">Loading…</div>
+      </div>
+    </div>
+
+    <!-- ═══ MAP TAB ═══ -->
+    <div class="tab-section" id="tab-map">
+      <h2 class="section-title">All Potholes Map</h2>
+      <div style="border:1px solid var(--border);border-radius:var(--radius);overflow:hidden;height:calc(100vh - 200px)">
+        <div id="admin-map" style="width:100%;height:100%"></div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<!-- Image Modal -->
+<div class="modal-overlay" id="image-modal" onclick="this.classList.remove('active')">
+  <img id="modal-img" src="" alt="Report Image"/>
+</div>
+
+<!-- Scripts -->
+<script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
+<script src="js/runtime-config.js"></script>
+<script src="js/app.js"></script>
+
+<script>
+// ═══════════════════════════════════════════════════════════════
+//  ADMIN DASHBOARD
+// ═══════════════════════════════════════════════════════════════
+
+// ── Auth Logout ─────────────────────────────────────────────────
+function adminLogout() {
+  sessionStorage.removeItem('adminToken');
+  window.location.href = '/login.html';
+}
+
+// ── Tab switching ───────────────────────────────────────────────
+function switchTab(tabId, btn) {
+  document.querySelectorAll('.tab-section').forEach(s => s.classList.remove('active'));
+  document.querySelectorAll('.sidebar-link').forEach(s => s.classList.remove('active'));
+  document.getElementById('tab-' + tabId).classList.add('active');
+  if (btn) btn.classList.add('active');
+
+  if (tabId === 'potholes') loadPotholes();
+  if (tabId === 'reports') loadReports();
+  if (tabId === 'overview') loadOverview();
+  if (tabId === 'map') initAdminMap();
+}
+
+// ═══════════════ OVERVIEW ═══════════════
+let timelineChart = null, severityChart = null;
+
+async function loadOverview() {
+  try {
+    const summary = await api('/analytics/summary');
+    document.getElementById('st-total').textContent = summary.totalPotholes;
+    document.getElementById('st-pending').textContent = summary.pending;
+    document.getElementById('st-resolved').textContent = summary.resolved;
+    document.getElementById('st-reports').textContent = summary.totalReports;
+    document.getElementById('st-avg').textContent = (summary.avgScore * 100).toFixed(0) + '%';
+    document.getElementById('st-false').textContent = summary.falsePositive;
+
+    // Timeline chart
+    const timeline = await api('/analytics/timeline');
+    const labels = timeline.map(t => t.date);
+    const counts = timeline.map(t => t.count);
+
+    if (timelineChart) timelineChart.destroy();
+    timelineChart = new Chart(document.getElementById('chart-timeline'), {
+      type: 'line',
+      data: {
+        labels,
+        datasets: [{
+          label: 'Potholes',
+          data: counts,
+          borderColor: '#f59e0b',
+          backgroundColor: 'rgba(245,158,11,0.1)',
+          fill: true,
+          tension: 0.4,
+          pointBackgroundColor: '#f59e0b',
+          pointRadius: 3
+        }]
+      },
+      options: {
+        responsive: true,
+        plugins: { legend: { display: false } },
+        scales: {
+          x: { ticks: { color: '#4b5563', font: { size: 10 } }, grid: { color: '#1e2229' } },
+          y: { ticks: { color: '#4b5563', font: { size: 10 } }, grid: { color: '#1e2229' }, beginAtZero: true }
+        }
+      }
+    });
+
+    // Severity chart
+    const severity = await api('/analytics/severity');
+    if (severityChart) severityChart.destroy();
+    severityChart = new Chart(document.getElementById('chart-severity'), {
+      type: 'doughnut',
+      data: {
+        labels: ['High', 'Medium', 'Low'],
+        datasets: [{
+          data: [severity.high, severity.medium, severity.low],
+          backgroundColor: ['#ef4444', '#f59e0b', '#22c55e'],
+          borderColor: '#0f1114',
+          borderWidth: 3
+        }]
+      },
+      options: {
+        responsive: true,
+        plugins: {
+          legend: {
+            position: 'bottom',
+            labels: { color: '#94a3b8', font: { size: 11 }, padding: 16 }
+          }
+        }
+      }
+    });
+  } catch (err) {
+    console.error('Overview error:', err);
+  }
+}
+
+// ═══════════════ POTHOLES TABLE ═══════════════
+async function loadPotholes() {
+  try {
+    const severity = document.getElementById('filter-severity').value;
+    const status = document.getElementById('filter-status').value;
+    let url = '/potholes?limit=100';
+    if (severity) url += `&severity=${severity}`;
+    if (status) url += `&status=${status}`;
+
+    const potholes = await api(url);
+    const tbody = document.getElementById('potholes-tbody');
+
+    if (potholes.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;padding:30px;color:var(--muted)">No potholes found</td></tr>';
+      return;
+    }
+
+    tbody.innerHTML = potholes.map(p => {
+      const sevBadge = p.severity === 'high' ? 'badge-err' : p.severity === 'medium' ? 'badge-warn' : 'badge-ok';
+      const statusBadge = p.status === 'resolved' ? 'badge-ok' : p.status === 'false_positive' ? 'badge-purple' : 'badge-warn';
+      return `
+        <tr>
+          <td style="color:${p.label==='large_pothole'?'var(--red)':'var(--amber)'};font-weight:500">
+            ${p.label.replace(/_/g,' ')}
+          </td>
+          <td>${(p.score*100).toFixed(1)}%</td>
+          <td><span class="badge ${sevBadge}">${p.severity}</span></td>
+          <td style="font-size:.6rem">${p.lat.toFixed(5)}, ${p.lng.toFixed(5)}</td>
+          <td>${(p.speed||0).toFixed(1)} km/h</td>
+          <td style="font-size:.6rem">${formatTime(p.createdAt)}</td>
+          <td><span class="badge ${statusBadge}">${p.status}</span></td>
+          <td>
+            <select class="action-select" onchange="updatePothole('${p._id}', this.value)">
+              <option value="">Action…</option>
+              <option value="pending">Pending</option>
+              <option value="in_progress">In Progress</option>
+              <option value="resolved">Resolved</option>
+              <option value="false_positive">False Positive</option>
+            </select>
+            <button class="btn btn-sm btn-danger btn-icon" style="margin-left:4px" onclick="deletePothole('${p._id}')" title="Delete">✕</button>
+          </td>
+        </tr>
+      `;
+    }).join('');
+  } catch (err) {
+    console.error('Potholes load error:', err);
+  }
+}
+
+async function updatePothole(id, status) {
+  if (!status) return;
+  try {
+    await api(`/potholes/${id}`, { method: 'PATCH', body: JSON.stringify({ status }) });
+    showToast(`Status updated to "${status}"`, 'success');
+    loadPotholes();
+  } catch (err) {
+    showToast('Update failed: ' + err.message, 'error');
+  }
+}
+
+async function deletePothole(id) {
+  if (!confirm('Delete this pothole entry?')) return;
+  try {
+    await api(`/potholes/${id}`, { method: 'DELETE' });
+    showToast('Pothole deleted', 'success');
+    loadPotholes();
+  } catch (err) {
+    showToast('Delete failed: ' + err.message, 'error');
+  }
+}
+
+async function clearAllPotholes() {
+  if (!confirm('Delete ALL pothole records? This cannot be undone.')) return;
+  try {
+    const result = await api('/potholes', { method: 'DELETE' });
+    showToast(`Cleared ${result.deletedCount || 0} pothole records`, 'success');
+    loadPotholes();
+    loadOverview();
+  } catch (err) {
+    showToast('Clear all failed: ' + err.message, 'error');
+  }
+}
+
+// ═══════════════ REPORTS ═══════════════
+async function loadReports() {
+  try {
+    const status = document.getElementById('filter-report-status').value;
+    let url = '/reports?limit=100';
+    if (status) url += `&status=${status}`;
+
+    const reports = await api(url);
+    const container = document.getElementById('reports-container');
+
+    if (reports.length === 0) {
+      container.innerHTML = '<div style="text-align:center;padding:40px;color:var(--muted)">No reports found</div>';
+      return;
+    }
+
+    container.innerHTML = reports.map(r => {
+      const statusBadge = r.status === 'approved' ? 'badge-ok' : r.status === 'rejected' ? 'badge-err' : r.status === 'resolved' ? 'badge-info' : 'badge-warn';
+      const imgHtml = r.image
+        ? `<img class="report-card-image" src="/uploads/${r.image}" alt="Report" onclick="showImageModal('/uploads/${r.image}')" />`
+        : `<div class="report-card-image no-img">📷</div>`;
+
+      return `
+        <div class="report-card">
+          ${imgHtml}
+          <div class="report-meta">
+            <div><strong>${r.description}</strong></div>
+            <div>📍 ${r.lat.toFixed(5)}, ${r.lng.toFixed(5)}
+              <a href="https://www.google.com/maps?q=${r.lat},${r.lng}" target="_blank" style="color:var(--cyan);margin-left:6px">↗ Map</a>
+            </div>
+            <div>Severity: <span class="badge ${r.severity==='high'?'badge-err':r.severity==='medium'?'badge-warn':'badge-ok'}">${r.severity}</span></div>
+            <div>👤 ${r.user?.name || 'Anonymous'} ${r.user?.email ? '(' + r.user.email + ')' : ''}</div>
+            <div>🕐 ${formatTime(r.createdAt)} · <span class="badge ${statusBadge}">${r.status}</span></div>
+          </div>
+          <div class="report-actions">
+            <button class="btn btn-sm btn-success" onclick="updateReport('${r._id}','approved')">✓ Approve</button>
+            <button class="btn btn-sm btn-danger" onclick="updateReport('${r._id}','rejected')">✕ Reject</button>
+            <button class="btn btn-sm" onclick="updateReport('${r._id}','resolved')">☑ Resolve</button>
+            <button class="btn btn-sm btn-danger btn-icon" onclick="deleteReport('${r._id}')">🗑️</button>
+          </div>
+        </div>
+      `;
+    }).join('');
+  } catch (err) {
+    console.error('Reports load error:', err);
+  }
+}
+
+async function updateReport(id, status) {
+  try {
+    await api(`/reports/${id}`, { method: 'PATCH', body: JSON.stringify({ status }) });
+    showToast(`Report ${status}`, 'success');
+    loadReports();
+  } catch (err) {
+    showToast('Update failed: ' + err.message, 'error');
+  }
+}
+
+async function deleteReport(id) {
+  if (!confirm('Delete this report?')) return;
+  try {
+    await api(`/reports/${id}`, { method: 'DELETE' });
+    showToast('Report deleted', 'success');
+    loadReports();
+  } catch (err) {
+    showToast('Delete failed: ' + err.message, 'error');
+  }
+}
+
+function showImageModal(src) {
+  document.getElementById('modal-img').src = src;
+  document.getElementById('image-modal').classList.add('active');
+}
+
+// ═══════════════ MAP TAB ═══════════════
+let adminMap = null, adminMapInited = false;
+
+function initAdminMap() {
+  if (adminMapInited) return;
+  adminMapInited = true;
+
+  const darkStyle = [
+    { elementType: 'geometry', stylers: [{ color: '#1d2c4d' }] },
+    { elementType: 'labels.text.fill', stylers: [{ color: '#8ec3b9' }] },
+    { elementType: 'labels.text.stroke', stylers: [{ color: '#1a3646' }] },
+    { featureType: 'road', elementType: 'geometry', stylers: [{ color: '#304a7d' }] },
+    { featureType: 'water', elementType: 'geometry', stylers: [{ color: '#0e1626' }] }
+  ];
+
+  adminMap = new google.maps.Map(document.getElementById('admin-map'), {
+    center: { lat: 20.5, lng: 78.9 },
+    zoom: 5,
+    styles: darkStyle,
+    mapTypeControl: false,
+    streetViewControl: false
+  });
+
+  loadMapMarkers();
+}
+
+async function loadMapMarkers() {
+  try {
+    const potholes = await api('/potholes?limit=200');
+    potholes.forEach(p => {
+      if (!p.lat || !p.lng) return;
+      const color = p.label === 'large_pothole' ? '#ef4444' : '#f59e0b';
+      const marker = new google.maps.Marker({
+        position: { lat: p.lat, lng: p.lng },
+        map: adminMap,
+        icon: {
+          path: google.maps.SymbolPath.CIRCLE,
+          scale: 7, fillColor: color, fillOpacity: 0.9,
+          strokeColor: '#fff', strokeWeight: 2
+        }
+      });
+      const info = new google.maps.InfoWindow({
+        content: `<div style="color:#333;font-family:monospace;font-size:12px">
+          <b>${p.label.replace(/_/g,' ')}</b><br>
+          Score: ${(p.score*100).toFixed(1)}%<br>
+          Status: ${p.status}<br>
+          ${formatTime(p.createdAt)}
+        </div>`
+      });
+      marker.addListener('click', () => info.open(adminMap, marker));
+    });
+
+    // Also load user reports
+    const reports = await api('/reports?limit=200');
+    reports.forEach(r => {
+      if (!r.lat || !r.lng) return;
+      const marker = new google.maps.Marker({
+        position: { lat: r.lat, lng: r.lng },
+        map: adminMap,
+        icon: {
+          path: google.maps.SymbolPath.BACKWARD_CLOSED_ARROW,
+          scale: 5, fillColor: '#a855f7', fillOpacity: 0.9,
+          strokeColor: '#fff', strokeWeight: 2
+        }
+      });
+      const info = new google.maps.InfoWindow({
+        content: `<div style="color:#333;font-family:monospace;font-size:12px">
+          <b>📝 User Report</b><br>
+          ${r.description.substring(0, 60)}…<br>
+          Severity: ${r.severity} · Status: ${r.status}<br>
+          By: ${r.user?.name || 'Anonymous'}
+        </div>`
+      });
+      marker.addListener('click', () => info.open(adminMap, marker));
+    });
+  } catch (err) {
+    console.error('Map markers error:', err);
+  }
+}
+
+// ── Socket.IO: Real-time updates ────────────────────────────────
+socket.on('newPothole', () => {
+  showToast('🕳️ New pothole detected!', 'info');
+  loadOverview();
+});
+socket.on('newReport', (r) => {
+  showToast(`📝 New report from ${r.user?.name || 'user'}`, 'info');
+  loadOverview();
+});
+
+// ── Init ────────────────────────────────────────────────────────
+loadOverview();
+</script>
+
+<script async defer src="https://maps.googleapis.com/maps/api/js?key=AIzaSyA5B8RLa6QBRQJg2JHTm_8owWa_O-zIFLQ"></script>
+
+</body>
+</html>

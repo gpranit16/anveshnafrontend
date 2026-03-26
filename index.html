@@ -1,0 +1,760 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+<title>PotholeDetect — Live Command Center</title>
+<meta name="description" content="Real-time pothole detection live command center with ML classification, GPS tracking, and sensor data"/>
+
+<!-- Fonts -->
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;600;700;900&family=IBM+Plex+Mono:wght@300;400;500&family=Space+Mono&display=swap" rel="stylesheet"/>
+
+<!-- Shared CSS -->
+<link rel="stylesheet" href="css/style.css"/>
+
+<style>
+  /* ── INDEX-SPECIFIC STYLES ── */
+  .main {
+    padding: 20px 24px;
+    display: grid;
+    grid-template-columns: 320px 1fr 260px;
+    grid-template-rows: auto auto auto;
+    gap: 16px;
+  }
+
+  /* ML Panel */
+  .ml-panel { grid-column: 1; grid-row: 1; }
+
+  #ml-label-display {
+    font-family: 'Orbitron', sans-serif;
+    font-size: 1.6rem; font-weight: 900;
+    text-align: center;
+    padding: 18px 0 6px;
+    letter-spacing: .05em;
+    transition: color .4s, text-shadow .4s;
+  }
+  #ml-score-display {
+    text-align: center;
+    font-size: .75rem; color: var(--muted);
+    margin-bottom: 18px;
+  }
+  .conf-row { display: flex; flex-direction: column; gap: 10px; }
+  .conf-item label {
+    display: flex; justify-content: space-between;
+    font-size: .65rem; letter-spacing: .1em;
+    text-transform: uppercase; color: var(--muted);
+    margin-bottom: 4px;
+  }
+  .bar-bg {
+    height: 6px; background: var(--border);
+    border-radius: 3px; overflow: hidden;
+  }
+  .bar-fill {
+    height: 100%; border-radius: 3px;
+    transition: width .4s cubic-bezier(.4,0,.2,1), background .4s;
+    width: 0%;
+  }
+  #bar-large { background: var(--red); }
+  #bar-small { background: var(--amber); }
+  #bar-plane { background: var(--green); }
+
+  .pothole-alert {
+    margin-top: 14px;
+    border: 1px solid var(--red);
+    padding: 10px; border-radius: 3px;
+    background: rgba(239,68,68,.08);
+    text-align: center;
+    font-family: 'Orbitron', sans-serif;
+    font-size: .7rem; letter-spacing: .15em;
+    color: var(--red);
+    animation: alert-pulse 1s ease-in-out infinite;
+    display: none;
+  }
+  @keyframes alert-pulse {
+    0%,100% { box-shadow: none; }
+    50%     { box-shadow: var(--glow-r); }
+  }
+
+  /* Map */
+  .map-panel { grid-column: 2; grid-row: 1 / 3; min-height: 460px; }
+  #map { width: 100%; height: calc(100% - 43px); min-height: 420px; border-radius: 0 0 3px 3px; }
+
+  /* GPS Stats */
+  .gps-panel { grid-column: 3; grid-row: 1; }
+  .stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .s-box {
+    background: rgba(245,158,11,0.04);
+    border: 1px solid var(--border);
+    border-radius: 3px; padding: 10px 12px;
+  }
+  .s-box .val {
+    font-family: 'Orbitron', sans-serif;
+    font-size: 1.15rem; font-weight: 700; color: var(--amber);
+  }
+  .s-box .key {
+    font-size: .58rem; color: var(--muted);
+    letter-spacing: .12em; text-transform: uppercase; margin-top: 2px;
+  }
+  .s-full { grid-column: 1 / -1; }
+  .gps-fix {
+    margin-top: 12px; display: flex; align-items: center; gap: 8px;
+    font-size: .65rem; color: var(--muted);
+  }
+  #gps-dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: var(--muted); flex-shrink: 0; transition: background .3s;
+  }
+
+  /* IMU Waveform */
+  .imu-panel { grid-column: 1; grid-row: 2; }
+  #imu-canvas { width: 100%; height: 130px; display: block; }
+  .axis-legend { display: flex; gap: 14px; padding: 8px 16px 10px; }
+  .axis-legend span {
+    font-size: .6rem; letter-spacing: .1em;
+    display: flex; align-items: center; gap: 4px;
+  }
+  .axis-legend span::before {
+    content: ''; display: inline-block;
+    width: 16px; height: 2px; border-radius: 1px;
+  }
+  .leg-ax::before { background: var(--red); }
+  .leg-ay::before { background: var(--green); }
+  .leg-az::before { background: var(--cyan); }
+
+  /* Raw Numbers */
+  .raw-panel { grid-column: 3; grid-row: 2; }
+  .raw-row {
+    display: flex; justify-content: space-between;
+    padding: 7px 0; border-bottom: 1px solid var(--border);
+    font-size: .7rem;
+  }
+  .raw-row:last-child { border-bottom: none; }
+  .raw-row .k { color: var(--muted); letter-spacing: .08em; text-transform: uppercase; }
+  .raw-row .v { font-weight: 500; font-family: 'Space Mono', monospace; }
+
+  /* Log */
+  .log-panel { grid-column: 1 / -1; grid-row: 3; }
+  .log-new td { animation: row-flash .8s ease-out; }
+  @keyframes row-flash {
+    0%   { background: rgba(245,158,11,.18); }
+    100% { background: transparent; }
+  }
+  .type-large { color: var(--red); font-weight: 500; }
+  .type-small { color: var(--amber); font-weight: 500; }
+  .type-plane { color: var(--green); font-weight: 500; }
+
+  #no-logs {
+    text-align: center; padding: 40px;
+    color: var(--muted); font-size: .75rem; letter-spacing: .12em;
+  }
+
+  /* Connection badge */
+  #conn-badge {
+    display: flex; align-items: center; gap: 7px;
+    font-size: .7rem; letter-spacing: .12em;
+    text-transform: uppercase; color: var(--muted);
+    transition: color .3s;
+  }
+  #conn-dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: var(--muted); transition: background .3s, box-shadow .3s;
+  }
+  #conn-badge.live #conn-dot {
+    background: var(--green); box-shadow: var(--glow-g);
+    animation: blink 1.4s ease-in-out infinite;
+  }
+  #conn-badge.live { color: var(--green); }
+  #conn-badge.error #conn-dot { background: var(--red); box-shadow: var(--glow-r); }
+  #conn-badge.error { color: var(--red); }
+  @keyframes blink { 0%,100% { opacity:1; } 50% { opacity:.4; } }
+
+  /* Responsive */
+  @media (max-width: 960px) {
+    .main { grid-template-columns: 1fr 1fr; grid-template-rows: auto; }
+    .map-panel { grid-column: 1 / -1; grid-row: 2; min-height: 340px; }
+    .imu-panel { grid-column: 1; grid-row: 3; }
+    .raw-panel { grid-column: 2; grid-row: 3; }
+    .log-panel { grid-column: 1 / -1; grid-row: 4; }
+  }
+  @media (max-width: 600px) {
+    .main { grid-template-columns: 1fr; padding: 12px; gap: 12px; }
+    .map-panel,.imu-panel,.raw-panel,.log-panel { grid-column:1; grid-row:auto; }
+  }
+</style>
+</head>
+<body>
+
+<!-- NAVBAR -->
+<nav class="navbar">
+  <div class="nav-left">
+    <div class="logo-icon"></div>
+    <div>
+      <div class="logo-title">PotholeDetect</div>
+      <div class="logo-sub">Live Road Intelligence</div>
+    </div>
+  </div>
+  <div class="nav-links">
+    <a href="/" class="active">Live Monitor</a>
+    <a href="report.html">Report</a>
+    <a href="admin.html">Admin</a>
+  </div>
+  <div class="nav-right">
+    <span id="timestamp" style="font-size:.65rem;color:var(--muted)">--:--:--</span>
+    <div id="conn-badge">
+      <div id="conn-dot"></div>
+      <span id="conn-text">CONNECTING</span>
+    </div>
+  </div>
+</nav>
+
+<!-- MAIN GRID -->
+<div class="main">
+
+  <!-- ML Panel -->
+  <div class="panel ml-panel">
+    <div class="panel-head">
+      <span class="panel-title">ML Classification</span>
+      <span class="badge badge-ok" id="ml-status">ACTIVE</span>
+    </div>
+    <div class="panel-body">
+      <div id="ml-label-display">WARMING UP</div>
+      <div id="ml-score-display">Confidence: — | Buffer: filling…</div>
+      <div class="conf-row">
+        <div class="conf-item">
+          <label><span>Large Pothole</span><span id="val-large">0.00</span></label>
+          <div class="bar-bg"><div class="bar-fill" id="bar-large"></div></div>
+        </div>
+        <div class="conf-item">
+          <label><span>Small Pothole</span><span id="val-small">0.00</span></label>
+          <div class="bar-bg"><div class="bar-fill" id="bar-small"></div></div>
+        </div>
+        <div class="conf-item">
+          <label><span>Smooth Road</span><span id="val-plane">0.00</span></label>
+          <div class="bar-bg"><div class="bar-fill" id="bar-plane"></div></div>
+        </div>
+      </div>
+      <div id="pothole-alert" class="pothole-alert">⚠ POTHOLE DETECTED</div>
+    </div>
+  </div>
+
+  <!-- Map -->
+  <div class="panel map-panel">
+    <div class="panel-head">
+      <span class="panel-title">Live GPS Map</span>
+      <div style="display:flex;align-items:center;gap:6px">
+        <button class="btn btn-sm" type="button" onclick="requestCurrentLocationFromUser()" title="Use browser current location">📍 Use Current Location</button>
+        <span class="badge badge-info" id="map-source-badge">SOURCE: --</span>
+        <span class="badge badge-warn" id="gps-badge">NO FIX</span>
+      </div>
+    </div>
+    <div id="map"></div>
+  </div>
+
+  <!-- GPS Stats -->
+  <div class="panel gps-panel">
+    <div class="panel-head">
+      <span class="panel-title">GPS Telemetry</span>
+      <span id="sat-badge" class="badge badge-warn">0 SAT</span>
+    </div>
+    <div class="panel-body">
+      <div class="stat-grid">
+        <div class="s-box"><div class="val" id="s-speed">—</div><div class="key">km/h</div></div>
+        <div class="s-box"><div class="val" id="s-sats">—</div><div class="key">Satellites</div></div>
+        <div class="s-box s-full"><div class="val" id="s-lat" style="font-size:.9rem">—</div><div class="key">Latitude</div></div>
+        <div class="s-box s-full"><div class="val" id="s-lng" style="font-size:.9rem">—</div><div class="key">Longitude</div></div>
+      </div>
+      <div class="gps-fix">
+        <div id="gps-dot"></div>
+        <span id="gps-fix-text">Waiting for GPS fix…</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- IMU Waveform -->
+  <div class="panel imu-panel">
+    <div class="panel-head">
+      <span class="panel-title">Accelerometer Live</span>
+      <span class="badge badge-ok" id="imu-rate-badge">LIVE</span>
+    </div>
+    <canvas id="imu-canvas"></canvas>
+    <div class="axis-legend">
+      <span class="leg-ax">AX (g)</span>
+      <span class="leg-ay">AY (g)</span>
+      <span class="leg-az">AZ (g)</span>
+    </div>
+  </div>
+
+  <!-- Raw Numbers -->
+  <div class="panel raw-panel">
+    <div class="panel-head"><span class="panel-title">IMU Raw</span></div>
+    <div class="panel-body">
+      <div class="raw-row"><span class="k">AX</span><span class="v" id="r-ax">—</span></div>
+      <div class="raw-row"><span class="k">AY</span><span class="v" id="r-ay">—</span></div>
+      <div class="raw-row"><span class="k">AZ</span><span class="v" id="r-az">—</span></div>
+      <div class="raw-row"><span class="k">GX</span><span class="v" id="r-gx">—</span></div>
+      <div class="raw-row"><span class="k">GY</span><span class="v" id="r-gy">—</span></div>
+      <div class="raw-row"><span class="k">GZ</span><span class="v" id="r-gz">—</span></div>
+      <div class="raw-row"><span class="k">Pitch</span><span class="v" id="r-pitch">—</span></div>
+      <div class="raw-row"><span class="k">Roll</span><span class="v" id="r-roll">—</span></div>
+    </div>
+  </div>
+
+  <!-- Pothole Log -->
+  <div class="panel log-panel">
+    <div class="panel-head">
+      <span class="panel-title">Pothole Detection Log</span>
+      <span class="badge badge-warn" id="log-count">0 EVENTS</span>
+    </div>
+    <div class="table-wrap">
+      <table id="log-table">
+        <thead>
+          <tr><th>#</th><th>Type</th><th>Score</th><th>Latitude</th><th>Longitude</th><th>Speed</th><th>Time</th><th>Maps</th></tr>
+        </thead>
+        <tbody id="log-body">
+          <tr><td colspan="8" id="no-logs">No potholes logged yet. Drive around!</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+</div>
+
+<!-- Scripts -->
+<script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
+<script src="js/runtime-config.js"></script>
+<script src="js/app.js"></script>
+
+<script>
+// ═══════════════════════════════════════════════════════════════
+//  LIVE MONITOR — Google Maps + Socket.IO
+// ═══════════════════════════════════════════════════════════════
+
+// ── Google Maps Setup ───────────────────────────────────────────
+let gmap, liveMarker, browserFallbackMarker, mapCentered = false;
+let browserFallbackPos = null;
+let geoPrompted = false;
+let lastGeoAttemptAt = 0;
+const potholeMarkers = [];
+
+function initializeLiveMap() {
+  const darkStyle = [
+    { elementType: 'geometry', stylers: [{ color: '#1d2c4d' }] },
+    { elementType: 'labels.text.fill', stylers: [{ color: '#8ec3b9' }] },
+    { elementType: 'labels.text.stroke', stylers: [{ color: '#1a3646' }] },
+    { featureType: 'road', elementType: 'geometry', stylers: [{ color: '#304a7d' }] },
+    { featureType: 'road', elementType: 'geometry.stroke', stylers: [{ color: '#255763' }] },
+    { featureType: 'road.highway', elementType: 'geometry', stylers: [{ color: '#2c6675' }] },
+    { featureType: 'water', elementType: 'geometry', stylers: [{ color: '#0e1626' }] },
+    { featureType: 'poi', elementType: 'geometry', stylers: [{ color: '#283d6a' }] },
+    { featureType: 'transit', elementType: 'geometry', stylers: [{ color: '#2f3948' }] }
+  ];
+
+  gmap = new google.maps.Map(document.getElementById('map'), {
+    center: { lat: 20.5, lng: 78.9 },
+    zoom: 5,
+    styles: darkStyle,
+    disableDefaultUI: false,
+    mapTypeControl: false,
+    streetViewControl: false,
+    fullscreenControl: true
+  });
+
+  initBrowserFallbackLocation();
+}
+
+function initBrowserFallbackLocation() {
+  if (!navigator.geolocation) return;
+
+  navigator.geolocation.getCurrentPosition(
+    (pos) => {
+      browserFallbackPos = {
+        lat: pos.coords.latitude,
+        lng: pos.coords.longitude
+      };
+
+      if (typeof socket !== 'undefined' && socket && socket.connected) {
+        socket.emit('browserLocation', {
+          lat: browserFallbackPos.lat,
+          lng: browserFallbackPos.lng,
+          source: 'live-dashboard',
+          ts: Date.now()
+        });
+      }
+
+      if (!gmap) return;
+      if (!browserFallbackMarker) {
+        browserFallbackMarker = new google.maps.Marker({
+          position: browserFallbackPos,
+          map: gmap,
+          icon: {
+            path: google.maps.SymbolPath.CIRCLE,
+            scale: 7,
+            fillColor: '#3b82f6',
+            fillOpacity: 0.9,
+            strokeColor: '#fff',
+            strokeWeight: 2
+          },
+          title: 'Browser fallback location'
+        });
+      } else {
+        browserFallbackMarker.setPosition(browserFallbackPos);
+      }
+
+      if (!mapCentered) {
+        gmap.setCenter(browserFallbackPos);
+        gmap.setZoom(14);
+        mapCentered = true;
+      }
+    },
+    () => {
+      if (!geoPrompted) {
+        showToast('Location permission denied. Enable location to center map on your current position.', 'error', 5000);
+      }
+      document.getElementById('gps-fix-text').textContent = 'Browser location blocked. Click "Use Current Location" after allowing permission.';
+      setMapSourceBadge('none');
+    },
+    { enableHighAccuracy: false, timeout: 8000, maximumAge: 60000 }
+  );
+}
+
+function tryRequestCurrentLocation(force = false) {
+  const now = Date.now();
+  if (!force && now - lastGeoAttemptAt < 15000) return;
+  lastGeoAttemptAt = now;
+
+  if (!navigator.geolocation) return;
+  if (!geoPrompted) {
+    showToast('GPS not available from device. Requesting browser current location…', 'info', 3500);
+    geoPrompted = true;
+  }
+  initBrowserFallbackLocation();
+}
+
+function requestCurrentLocationFromUser() {
+  tryRequestCurrentLocation(true);
+}
+
+function addPotholeMarker(lat, lng, label, score, speed, time) {
+  if (!gmap) return;
+  const color = label === 'large_pothole' ? '#ef4444' : '#f59e0b';
+  const marker = new google.maps.Marker({
+    position: { lat, lng },
+    map: gmap,
+    icon: {
+      path: google.maps.SymbolPath.CIRCLE,
+      scale: 8,
+      fillColor: color,
+      fillOpacity: 0.9,
+      strokeColor: '#fff',
+      strokeWeight: 2
+    },
+    title: label
+  });
+
+  const info = new google.maps.InfoWindow({
+    content: `
+      <div style="color:#333;font-family:monospace;font-size:12px;padding:4px">
+        <b>${label.replace(/_/g,' ').toUpperCase()}</b><br>
+        Score: ${(score*100).toFixed(1)}%<br>
+        Speed: ${(speed||0).toFixed(1)} km/h<br>
+        ${time ? 'Time: ' + new Date(time).toLocaleString() : ''}
+      </div>
+    `
+  });
+  marker.addListener('click', () => info.open(gmap, marker));
+  potholeMarkers.push(marker);
+}
+
+// ── IMU Waveform Canvas ─────────────────────────────────────────
+const canvas = document.getElementById('imu-canvas');
+const ctx = canvas.getContext('2d');
+const HIST = 100;
+const axHist = Array(HIST).fill(0);
+const ayHist = Array(HIST).fill(0);
+const azHist = Array(HIST).fill(0);
+let lastSensorTs = 0;
+
+function resizeCanvas() { canvas.width = canvas.offsetWidth; canvas.height = canvas.offsetHeight; }
+resizeCanvas();
+window.addEventListener('resize', resizeCanvas);
+
+function drawWave(history, color, W, H, mid, scale) {
+  ctx.beginPath(); ctx.strokeStyle = color; ctx.lineWidth = 1.5;
+  const step = W / (HIST - 1);
+  history.forEach((v, i) => {
+    const x = i * step, y = mid - (v * scale);
+    i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+  });
+  ctx.stroke();
+}
+
+function drawCanvas() {
+  const W = canvas.width, H = canvas.height;
+  ctx.clearRect(0, 0, W, H);
+  ctx.strokeStyle = '#1e2229'; ctx.lineWidth = 1;
+  for (let i = 1; i < 4; i++) {
+    const y = (H/4)*i;
+    ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(W,y); ctx.stroke();
+  }
+  ctx.strokeStyle = '#2d3748'; ctx.setLineDash([4,4]);
+  ctx.beginPath(); ctx.moveTo(0,H/2); ctx.lineTo(W,H/2); ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Detrend + adaptive scale so subtle vibrations are visible
+  const detrend = (arr) => {
+    const mean = arr.reduce((s, v) => s + v, 0) / arr.length;
+    return arr.map(v => v - mean);
+  };
+
+  const axView = detrend(axHist);
+  const ayView = detrend(ayHist);
+  const azView = detrend(azHist);
+
+  const maxAbs = Math.max(
+    0.02,
+    ...axView.map(v => Math.abs(v)),
+    ...ayView.map(v => Math.abs(v)),
+    ...azView.map(v => Math.abs(v))
+  );
+
+  const scale = ((H / 2) * 0.75) / maxAbs;
+  drawWave(axView, '#ef4444', W, H, H/2, scale);
+  drawWave(ayView, '#22c55e', W, H, H/2, scale);
+  drawWave(azView, '#06b6d4', W, H, H/2, scale);
+}
+
+// ── Timestamp Ticker ────────────────────────────────────────────
+setInterval(() => {
+  document.getElementById('timestamp').textContent =
+    new Date().toLocaleTimeString('en-IN', { hour12: false });
+}, 1000);
+
+// ── Connection State ────────────────────────────────────────────
+const connBadge = document.getElementById('conn-badge');
+const connText  = document.getElementById('conn-text');
+function setConn(state) {
+  connBadge.className = state;
+  connText.textContent = { live:'LIVE', error:'ERROR', connecting:'CONNECTING' }[state] || state.toUpperCase();
+}
+
+function setMapSourceBadge(source) {
+  const el = document.getElementById('map-source-badge');
+  if (!el) return;
+
+  if (source === 'esp') {
+    el.className = 'badge badge-ok';
+    el.textContent = 'SOURCE: ESP GPS';
+    return;
+  }
+
+  if (source === 'browser') {
+    el.className = 'badge badge-info';
+    el.textContent = 'SOURCE: BROWSER GPS';
+    return;
+  }
+
+  el.className = 'badge badge-err';
+  el.textContent = 'SOURCE: NO GPS';
+}
+
+// ── Socket.IO: Receive sensor data ──────────────────────────────
+socket.on('sensorData', (d) => {
+  if (!d) return;
+  setConn('live');
+
+  // IMU rate badge from packet interval
+  const now = Date.now();
+  if (lastSensorTs) {
+    const dt = now - lastSensorTs;
+    const hz = dt > 0 ? Math.min(200, Math.round(1000 / dt)) : 0;
+    const imuBadge = document.getElementById('imu-rate-badge');
+    if (imuBadge) imuBadge.textContent = `${hz}Hz`;
+  }
+  lastSensorTs = now;
+
+  updateDashboard(d);
+});
+
+socket.on('connect', () => setConn('live'));
+socket.on('disconnect', () => setConn('error'));
+
+function updateDashboard(d) {
+  // ML
+  const label = (d.label || 'warming_up').toLowerCase();
+  const score = d.pothole_score || 0;
+  const large = d.large_pothole || 0;
+  const small = d.small_pothole || 0;
+  const plane = d.plane_road || 0;
+  const ready = d.buffer_ready;
+
+  const labelEl = document.getElementById('ml-label-display');
+  labelEl.textContent = label.replace(/_/g,' ').toUpperCase();
+
+  if (label === 'pothole') {
+    labelEl.style.color = '#ef4444';
+    labelEl.style.textShadow = '0 0 24px rgba(239,68,68,.8)';
+  } else if (label === 'normal') {
+    labelEl.style.color = '#22c55e';
+    labelEl.style.textShadow = '0 0 24px rgba(34,197,94,.8)';
+  } else {
+    labelEl.style.color = '#4b5563';
+    labelEl.style.textShadow = 'none';
+  }
+
+  document.getElementById('ml-score-display').textContent =
+    `Confidence: ${(score*100).toFixed(1)}%  |  Buffer: ${ready ? 'READY ✓' : 'filling…'}`;
+
+  setBar('bar-large','val-large', large);
+  setBar('bar-small','val-small', small);
+  setBar('bar-plane','val-plane', plane);
+
+  const alert = document.getElementById('pothole-alert');
+  if (score > 0.6 && label === 'pothole') {
+    alert.style.display = 'block';
+    alert.textContent = '⚠ POTHOLE DETECTED';
+  } else {
+    alert.style.display = 'none';
+  }
+
+  // GPS
+  const lat = d.latitude || 0, lng = d.longitude || 0;
+  const valid = d.gps_valid, sats = d.satellites || 0, spd = d.speed_kmh || 0;
+
+  document.getElementById('s-speed').textContent = spd.toFixed(1);
+  document.getElementById('s-sats').textContent = sats;
+  const shownLat = (lat !== 0 || !browserFallbackPos) ? lat : browserFallbackPos.lat;
+  const shownLng = (lng !== 0 || !browserFallbackPos) ? lng : browserFallbackPos.lng;
+  document.getElementById('s-lat').textContent = shownLat.toFixed(6);
+  document.getElementById('s-lng').textContent = shownLng.toFixed(6);
+
+  document.getElementById('gps-dot').style.background = valid ? '#22c55e' : '#ef4444';
+  document.getElementById('gps-badge').className = valid ? 'badge badge-ok' : 'badge badge-err';
+  document.getElementById('gps-badge').textContent = valid ? 'FIX OK' : 'NO FIX';
+  document.getElementById('sat-badge').textContent = `${sats} SAT`;
+  document.getElementById('gps-fix-text').textContent = valid ? `Fix acquired — ${sats} satellites` : 'Waiting for GPS fix…';
+
+  if ((!valid || lat === 0 || lng === 0) && !browserFallbackPos) {
+    tryRequestCurrentLocation();
+  }
+
+  if (valid && lat !== 0 && lng !== 0) setMapSourceBadge('esp');
+  else if (browserFallbackPos) setMapSourceBadge('browser');
+  else setMapSourceBadge('none');
+
+  // Move live marker on Google Map
+  if (valid && lat !== 0 && gmap) {
+    const pos = { lat, lng };
+    if (!liveMarker) {
+      liveMarker = new google.maps.Marker({
+        position: pos, map: gmap,
+        icon: {
+          path: google.maps.SymbolPath.CIRCLE,
+          scale: 10, fillColor: '#f59e0b', fillOpacity: 1,
+          strokeColor: '#fff', strokeWeight: 3
+        },
+        title: 'Device Location'
+      });
+    } else {
+      liveMarker.setPosition(pos);
+    }
+    if (!mapCentered) { gmap.setCenter(pos); gmap.setZoom(16); mapCentered = true; }
+  } else if (gmap && browserFallbackPos && !mapCentered) {
+    gmap.setCenter(browserFallbackPos);
+    gmap.setZoom(14);
+    mapCentered = true;
+    document.getElementById('gps-fix-text').textContent = 'No ESP GPS fix — using browser location fallback';
+  }
+
+  // IMU
+  const ax = d.ax / 16384.0, ay = d.ay / 16384.0, az = d.az / 16384.0;
+  axHist.push(ax); axHist.shift();
+  ayHist.push(ay); ayHist.shift();
+  azHist.push(az); azHist.shift();
+  drawCanvas();
+
+  document.getElementById('r-ax').textContent = `${ax.toFixed(3)} g`;
+  document.getElementById('r-ay').textContent = `${ay.toFixed(3)} g`;
+  document.getElementById('r-az').textContent = `${az.toFixed(3)} g`;
+  document.getElementById('r-gx').textContent = `${d.gx}`;
+  document.getElementById('r-gy').textContent = `${d.gy}`;
+  document.getElementById('r-gz').textContent = `${d.gz}`;
+  document.getElementById('r-pitch').textContent = `${(d.pitch||0).toFixed(1)}°`;
+  document.getElementById('r-roll').textContent = `${(d.roll||0).toFixed(1)}°`;
+}
+
+function setBar(barId, valId, val) {
+  document.getElementById(barId).style.width = `${(val * 100).toFixed(1)}%`;
+  document.getElementById(valId).textContent = val.toFixed(2);
+}
+
+// ── Socket.IO: New pothole from sync ────────────────────────────
+let logCount = 0;
+const knownPotholes = new Set();
+
+socket.on('newPothole', (p) => {
+  if (knownPotholes.has(p._id)) return;
+  knownPotholes.add(p._id);
+  addPotholeToLog(p);
+  if (p.lat && p.lng) addPotholeMarker(p.lat, p.lng, p.label, p.score, p.speed, p.createdAt);
+  showToast(`New pothole: ${p.label.replace(/_/g,' ')} (${(p.score*100).toFixed(0)}%)`, 'info');
+});
+
+function addPotholeToLog(p) {
+  const noLogs = document.getElementById('no-logs');
+  if (noLogs) noLogs.closest('tr').remove();
+
+  logCount++;
+  document.getElementById('log-count').textContent = `${logCount} EVENTS`;
+
+  const typeClass = p.label === 'large_pothole' ? 'type-large' : p.label === 'small_pothole' ? 'type-small' : 'type-plane';
+  const mapsUrl = `https://www.google.com/maps?q=${p.lat},${p.lng}`;
+
+  const tr = document.createElement('tr');
+  tr.className = 'log-new';
+  tr.innerHTML = `
+    <td>#${logCount}</td>
+    <td class="${typeClass}">${p.label.replace(/_/g,' ').toUpperCase()}</td>
+    <td>${(p.score*100).toFixed(1)}%</td>
+    <td>${(p.lat||0).toFixed(6)}</td>
+    <td>${(p.lng||0).toFixed(6)}</td>
+    <td>${(p.speed||0).toFixed(1)} km/h</td>
+    <td style="font-size:.6rem">${p.createdAt ? timeAgo(p.createdAt) : '—'}</td>
+    <td><a href="${mapsUrl}" target="_blank" style="color:var(--cyan)">↗ Open</a></td>
+  `;
+  document.getElementById('log-body').insertBefore(tr, document.getElementById('log-body').firstChild);
+}
+
+// ── Load existing potholes on page load ─────────────────────────
+async function loadExistingPotholes() {
+  try {
+    const potholes = await api('/potholes?limit=50');
+    potholes.forEach(p => {
+      if (knownPotholes.has(p._id)) return;
+      knownPotholes.add(p._id);
+      addPotholeToLog(p);
+      if (p.lat && p.lng) addPotholeMarker(p.lat, p.lng, p.label, p.score, p.speed, p.createdAt);
+    });
+  } catch (e) {
+    console.log('[LOG] No existing potholes or API unavailable');
+  }
+}
+
+// Wait for Google Maps to load, then load potholes
+window.initMap = function() {
+  initializeLiveMap();
+  loadExistingPotholes();
+};
+
+// If map script already loaded
+if (typeof google !== 'undefined' && google.maps) {
+  initializeLiveMap();
+  loadExistingPotholes();
+}
+</script>
+
+<!-- Google Maps API -->
+<script async defer src="https://maps.googleapis.com/maps/api/js?key=AIzaSyA5B8RLa6QBRQJg2JHTm_8owWa_O-zIFLQ&callback=initMap"></script>
+
+</body>
+</html>

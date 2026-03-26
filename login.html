@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+<title>PotholeDetect — Admin Login</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;600;700;900&family=IBM+Plex+Mono:wght@300;400;500&display=swap" rel="stylesheet"/>
+<link rel="stylesheet" href="css/style.css"/>
+</head>
+<body>
+
+<div class="login-wrapper">
+  <div class="login-card">
+    <div style="margin-bottom:20px">
+      <div class="logo-icon" style="margin:0 auto 14px;width:48px;height:48px"></div>
+      <h2>Admin Login</h2>
+      <p>Pothole Detection Command Center</p>
+    </div>
+
+    <div class="form-group">
+      <label>Email</label>
+      <input class="form-control" type="email" id="admin-email" placeholder="admin@gmail.com" value="admin@gmail.com"/>
+    </div>
+    <div class="form-group">
+      <label>Password</label>
+      <input class="form-control" type="password" id="admin-password" placeholder="••••••"/>
+    </div>
+
+    <button class="btn btn-primary" style="width:100%;margin-top:8px" onclick="handleAdminLogin()">
+      🔐 Login
+    </button>
+
+    <div id="login-error" style="color:var(--red);font-size:.7rem;margin-top:12px;display:none"></div>
+
+    <div class="divider">or</div>
+
+    <a href="/" class="btn" style="width:100%;justify-content:center">← Back to Live Monitor</a>
+  </div>
+</div>
+
+<script>
+async function handleAdminLogin() {
+  const email = document.getElementById('admin-email').value;
+  const password = document.getElementById('admin-password').value;
+  const errorEl = document.getElementById('login-error');
+  errorEl.style.display = 'none';
+
+  try {
+    const res = await fetch('/api/admin/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password })
+    });
+    const data = await res.json();
+
+    if (data.success) {
+      sessionStorage.setItem('adminToken', data.token);
+      window.location.href = '/admin.html';
+    } else {
+      errorEl.textContent = '❌ Invalid credentials';
+      errorEl.style.display = 'block';
+    }
+  } catch (err) {
+    errorEl.textContent = '❌ Server error: ' + err.message;
+    errorEl.style.display = 'block';
+  }
+}
+
+// Enter key to submit
+document.getElementById('admin-password').addEventListener('keyup', (e) => {
+  if (e.key === 'Enter') handleAdminLogin();
+});
+
+// Redirect if already logged in
+if (sessionStorage.getItem('adminToken')) {
+  window.location.href = '/admin.html';
+}
+</script>
+
+</body>
+</html>
